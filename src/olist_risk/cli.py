@@ -11,16 +11,41 @@ from collections.abc import MutableMapping, Sequence
 from pathlib import Path
 
 from olist_risk import __version__
-from olist_risk.constants import MIN_PYTHON
+from olist_risk.constants import MIN_PYTHON, PROCESSED_SCHEMA, RAW_SCHEMA
+from olist_risk.db import DatabaseError, PsycopgRunner, connect
+from olist_risk.ingest.loader import IngestError, load_raw
+from olist_risk.ingest.specs import RAW_TABLES
 from olist_risk.logging_setup import configure_logging
+from olist_risk.pipeline import build_processed, init_database, processed_row_counts, validate
 from olist_risk.settings import Settings, SettingsError, load_dotenv
+from olist_risk.validation import CheckResult, format_report, has_errors
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="olist-risk", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+
     sub.add_parser("version", help="Print the package version.")
-    sub.add_parser("doctor", help="Check the environment and print the effective configuration.")
+
+    doctor = sub.add_parser(
+        "doctor", help="Check the environment and print the effective configuration."
+    )
+    doctor.add_argument("--db", action="store_true", help="Also test the database connection.")
+
+    sub.add_parser("db-init", help="Create the schemas and the load log table.")
+
+    ingest = sub.add_parser("ingest", help="Load the Olist CSV files into the raw schema.")
+    ingest.add_argument(
+        "--table",
+        action="append",
+        dest="tables",
+        choices=[spec.name for spec in RAW_TABLES],
+        help="Load only this table (repeatable). Default: all tables.",
+    )
+
+    sub.add_parser("build-processed", help="Rebuild the processed schema from raw.")
+    sub.add_parser("validate", help="Run the data quality checks (exit 1 on errors).")
+    sub.add_parser("run", help="db-init, ingest, build-processed and validate in one go.")
     return parser
 
 
@@ -29,7 +54,18 @@ def cmd_version() -> int:
     return 0
 
 
-def cmd_doctor(settings: Settings) -> int:
+def _check_database(settings: Settings) -> bool:
+    try:
+        with connect(settings.database) as conn:
+            PsycopgRunner(conn).fetch_row("SELECT 1")
+    except (SettingsError, DatabaseError, ImportError) as exc:
+        print(f"  connection     FAIL: {exc}")
+        return False
+    print("  connection     ok")
+    return True
+
+
+def cmd_doctor(settings: Settings, check_db: bool = False) -> int:
     py_ok = sys.version_info >= MIN_PYTHON
     py_version = ".".join(str(part) for part in sys.version_info[:3])
     needed = ".".join(str(part) for part in MIN_PYTHON)
@@ -42,7 +78,66 @@ def cmd_doctor(settings: Settings) -> int:
     print(f"  password       {'set' if settings.database.password else 'NOT SET (warning)'}")
     print(f"  data dir       {data_dir}  {'exists' if data_dir.is_dir() else 'missing (warning)'}")
     print(f"  log level      {settings.log_level}")
-    return 0 if py_ok else 1
+    db_ok = _check_database(settings) if check_db else True
+    return 0 if py_ok and db_ok else 1
+
+
+def _print_counts(schema: str, counts: dict[str, int]) -> None:
+    for table, rows in counts.items():
+        print(f"  {schema}.{table:<32} {rows:>10,}")
+
+
+def _print_validation(results: list[CheckResult]) -> bool:
+    print(format_report(results))
+    return has_errors(results)
+
+
+def cmd_db_init(settings: Settings) -> int:
+    with connect(settings.database) as conn:
+        init_database(PsycopgRunner(conn))
+    print(f"schemas ready: {RAW_SCHEMA}, {PROCESSED_SCHEMA}")
+    return 0
+
+
+def cmd_ingest(settings: Settings, tables: Sequence[str] | None) -> int:
+    with connect(settings.database) as conn:
+        init_database(PsycopgRunner(conn))
+        counts = load_raw(conn, settings.raw_dir, tables)
+    print("raw tables loaded:")
+    _print_counts(RAW_SCHEMA, counts)
+    return 0
+
+
+def cmd_build_processed(settings: Settings) -> int:
+    with connect(settings.database) as conn:
+        runner = PsycopgRunner(conn)
+        build_processed(runner)
+        counts = processed_row_counts(runner)
+    print("processed tables built:")
+    _print_counts(PROCESSED_SCHEMA, counts)
+    return 0
+
+
+def cmd_validate(settings: Settings) -> int:
+    with connect(settings.database) as conn:
+        results = validate(PsycopgRunner(conn))
+    return 1 if _print_validation(results) else 0
+
+
+def cmd_run(settings: Settings) -> int:
+    with connect(settings.database) as conn:
+        runner = PsycopgRunner(conn)
+        init_database(runner)
+        raw_counts = load_raw(conn, settings.raw_dir)
+        build_processed(runner)
+        processed_counts = processed_row_counts(runner)
+        results = validate(runner)
+    print("raw tables loaded:")
+    _print_counts(RAW_SCHEMA, raw_counts)
+    print("processed tables built:")
+    _print_counts(PROCESSED_SCHEMA, processed_counts)
+    print()
+    return 1 if _print_validation(results) else 0
 
 
 def main(
@@ -63,6 +158,20 @@ def main(
         return 1
     configure_logging(settings.log_level)
 
-    if args.command == "doctor":
-        return cmd_doctor(settings)
+    try:
+        if args.command == "doctor":
+            return cmd_doctor(settings, check_db=args.db)
+        if args.command == "db-init":
+            return cmd_db_init(settings)
+        if args.command == "ingest":
+            return cmd_ingest(settings, args.tables)
+        if args.command == "build-processed":
+            return cmd_build_processed(settings)
+        if args.command == "validate":
+            return cmd_validate(settings)
+        if args.command == "run":
+            return cmd_run(settings)
+    except (SettingsError, IngestError, DatabaseError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     return 2

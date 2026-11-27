@@ -17,7 +17,7 @@ estimated delivery date, **using only information available at decision time**
 | Part | Scope | Status |
 |------|-------|--------|
 | 0 | Foundation: repo layout, tooling, CI, Docker Compose skeleton | done |
-| 1 | Data layer: CSV to PostgreSQL, `raw` vs `processed` schemas | planned |
+| 1 | Data layer: CSV to PostgreSQL, `raw` vs `processed` schemas, validation | done |
 | 2 | Reproducible feature table (leakage-safe) | planned |
 | 3 | Modeling and MLflow tracking (baseline, gradient boosting, PyTorch MLP) | planned |
 | 4 | Airflow DAG: load, features, train, register, API smoke test | planned |
@@ -46,11 +46,33 @@ make doctor
 
 `make help` lists all targets.
 
+### Load the data (Part 1)
+
+Download the Olist dataset from Kaggle (`olistbr/brazilian-ecommerce`), unzip the nine CSV
+files into `data/raw/`, then:
+
+```bash
+make pipeline
+```
+
+This runs, in one transaction: create schemas, load the CSVs into `raw`, rebuild `processed`,
+and run the data quality checks. The steps are also available one by one:
+`olist-risk db-init | ingest | build-processed | validate`.
+
+Integration tests (real PostgreSQL, separate `olist_test` database):
+
+```bash
+make test-db
+```
+
 ## Layout
 
 ```text
-src/olist_risk/      package (settings, CLI; more modules arrive part by part)
-tests/               unit tests (integration tests use a separate database)
+src/olist_risk/      package: settings, CLI, db access, pipeline steps, validation
+src/olist_risk/ingest/   raw table specs and the COPY loader
+src/olist_risk/sql/      numbered SQL files (single source of truth for CLI, tests, DAGs)
+tests/               unit tests (fast, no database)
+tests/integration/   integration tests against the separate test database
 docker/postgres/     PostgreSQL init scripts (creates the separate test database)
 .github/workflows/   GitHub Actions CI
 .gitlab-ci.yml       GitLab CI (same checks, via the same make targets)
@@ -69,6 +91,18 @@ docker/postgres/     PostgreSQL init scripts (creates the separate test database
   in one place.
 - **Pure functions, I/O at the edges.** Cleaning, features and validation are plain functions
   that can be unit-tested without a database or network.
+
+## Data layer
+
+- **raw** is a faithful copy of each CSV: every column is text, nothing is cleaned or dropped,
+  and each load is recorded in `raw.load_log` with the file's SHA-256 (lineage).
+- **processed** is derived from raw and rebuilt from scratch each time: typed columns, trimmed
+  text, empty strings as NULL, zip prefixes padded to 5 digits (the source loses leading zeros),
+  the misspelled `*_lenght` columns renamed, and the 1M-row geolocation file reduced to one
+  median centroid per zip prefix (points outside Brazil are ignored).
+- Primary keys are enforced; referential problems and known data quirks are reported by
+  `olist-risk validate` (errors fail the run, warnings are documented quirks).
+- Reviews are loaded but written after delivery, so they are never used as features.
 
 ## Development-only caveats
 

@@ -5,6 +5,21 @@ PROJECT_NAME = "olist-risk-mlops-platform"
 RAW_SCHEMA = "raw"
 PROCESSED_SCHEMA = "processed"
 
+SCHEMAS_SQL = "001_schemas.sql"
+PROCESSED_SQL = "100_build_processed.sql"
+
+PROCESSED_TABLES = (
+    "customers",
+    "sellers",
+    "geolocation_zip",
+    "products",
+    "product_category_translation",
+    "orders",
+    "order_items",
+    "order_payments",
+    "order_reviews",
+)
+
 ENV_POSTGRES_HOST = "POSTGRES_HOST"
 ENV_POSTGRES_PORT = "POSTGRES_PORT"
 ENV_POSTGRES_DB = "POSTGRES_DB"

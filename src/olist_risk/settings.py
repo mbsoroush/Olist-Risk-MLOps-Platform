@@ -93,6 +93,11 @@ class Settings:
     data_dir: Path
     log_level: str
 
+    @property
+    def raw_dir(self) -> Path:
+        """Folder that holds the original Olist CSV files."""
+        return self.data_dir / "raw"
+
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
         env = os.environ if environ is None else environ

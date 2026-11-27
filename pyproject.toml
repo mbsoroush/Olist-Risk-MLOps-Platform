@@ -8,7 +8,9 @@ description = "End-to-end MLOps platform predicting late-delivery risk for Olist
 readme = "README.md"
 requires-python = ">=3.11"
 dynamic = ["version"]
-dependencies = []
+dependencies = [
+    "psycopg[binary]>=3.2,<4",
+]
 
 [project.optional-dependencies]
 dev = [
@@ -21,6 +23,9 @@ olist-risk = "olist_risk.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+olist_risk = ["sql/*.sql"]
 
 [tool.setuptools.dynamic]
 version = { attr = "olist_risk.__version__" }

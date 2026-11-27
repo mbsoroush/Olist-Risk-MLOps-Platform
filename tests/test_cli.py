@@ -1,7 +1,7 @@
 import pytest
 
 from olist_risk import __version__
-from olist_risk.cli import main
+from olist_risk.cli import build_parser, main
 
 
 def test_version_command_prints_the_version(capsys):
@@ -42,3 +42,29 @@ def test_command_is_required():
     with pytest.raises(SystemExit) as exc:
         main([])
     assert exc.value.code == 2
+
+
+def test_all_pipeline_commands_are_registered():
+    parser = build_parser()
+    for command in ("db-init", "build-processed", "validate", "run", "ingest"):
+        assert parser.parse_args([command]).command == command
+
+
+def test_ingest_accepts_repeated_table_options():
+    args = build_parser().parse_args(["ingest", "--table", "orders", "--table", "customers"])
+    assert args.tables == ["orders", "customers"]
+
+
+def test_ingest_without_tables_means_all():
+    assert build_parser().parse_args(["ingest"]).tables is None
+
+
+def test_ingest_rejects_unknown_tables():
+    with pytest.raises(SystemExit) as exc:
+        build_parser().parse_args(["ingest", "--table", "nope"])
+    assert exc.value.code == 2
+
+
+def test_database_commands_need_a_password(capsys):
+    assert main(["validate"], environ={}, dotenv_path=None) == 1
+    assert "POSTGRES_PASSWORD" in capsys.readouterr().err
