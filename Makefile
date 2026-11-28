@@ -2,7 +2,7 @@ PYTHON ?= python
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint format test test-db check up down logs psql docker-build doctor \
-	ingest process validate pipeline clean
+	ingest process features validate pipeline clean
 
 help:
 	@echo "install       install the package and dev tools into the active venv"
@@ -19,8 +19,9 @@ help:
 	@echo "doctor        run 'olist-risk doctor' inside the container"
 	@echo "ingest        load the Olist CSV files into the raw schema"
 	@echo "process       rebuild the processed schema from raw"
+	@echo "features      rebuild the feature table from processed"
 	@echo "validate      run the data quality checks"
-	@echo "pipeline      ingest + process + validate in one transaction"
+	@echo "pipeline      ingest + process + validate + features in one transaction"
 	@echo "clean         remove caches"
 
 install:
@@ -66,6 +67,9 @@ ingest:
 
 process:
 	olist-risk build-processed
+
+features:
+	olist-risk build-features
 
 validate:
 	olist-risk validate

@@ -1,20 +1,25 @@
 from pathlib import Path
 
 from olist_risk import pipeline
-from olist_risk.constants import PROCESSED_SQL, PROCESSED_TABLES, SCHEMAS_SQL
+from olist_risk.constants import FEATURES_SQL, PROCESSED_SQL, PROCESSED_TABLES, SCHEMAS_SQL
+from olist_risk.features import SPLITS
 from olist_risk.sql_files import read_sql
+from olist_risk.validation import CHECKS, FEATURE_CHECKS
 
 
 class FakeRunner:
-    def __init__(self):
+    def __init__(self, row=None):
         self.scripts = []
         self.queries = []
+        self.row = row
 
     def execute_script(self, sql):
         self.scripts.append(sql)
 
     def fetch_row(self, sql):
         self.queries.append(sql)
+        if self.row is not None:
+            return self.row
         return (len(self.queries) * 10,)
 
 
@@ -30,6 +35,12 @@ def test_build_processed_runs_the_build_script():
     assert runner.scripts == [read_sql(PROCESSED_SQL)]
 
 
+def test_build_features_runs_the_feature_script():
+    runner = FakeRunner()
+    pipeline.build_features(runner)
+    assert runner.scripts == [read_sql(FEATURES_SQL)]
+
+
 def test_processed_row_counts_queries_every_processed_table():
     runner = FakeRunner()
     counts = pipeline.processed_row_counts(runner)
@@ -39,10 +50,34 @@ def test_processed_row_counts_queries_every_processed_table():
     assert all(query.startswith("SELECT count(*) FROM processed.") for query in runner.queries)
 
 
-def test_validate_returns_one_result_per_check():
-    results = pipeline.validate(FakeRunner())
-    assert results
-    assert all(result.value >= 0 for result in results)
+def test_feature_summary_has_one_entry_per_split():
+    runner = FakeRunner(row=(100, 90, 0.08))
+    summaries = pipeline.feature_summary(runner)
+    assert [item.split for item in summaries] == list(SPLITS)
+    assert summaries[0].rows == 100
+    assert summaries[0].labeled == 90
+    assert summaries[0].late_rate == 0.08
+    for split, query in zip(SPLITS, runner.queries, strict=True):
+        assert f"split = '{split}'" in query
+        assert "features.order_features" in query
+
+
+def test_feature_summary_handles_an_empty_split():
+    summaries = pipeline.feature_summary(FakeRunner(row=(0, 0, None)))
+    assert all(item.late_rate is None for item in summaries)
+
+
+def test_validate_can_include_or_skip_the_feature_checks():
+    assert len(pipeline.validate(FakeRunner(), include_features=False)) == len(CHECKS)
+    both = len(CHECKS) + len(FEATURE_CHECKS)
+    assert len(pipeline.validate(FakeRunner(), include_features=True)) == both
+
+
+def test_validate_detects_whether_the_feature_table_exists():
+    exists = pipeline.validate(FakeRunner())
+    missing = pipeline.validate(FakeRunner(row=(False,)))
+    assert len(exists) == len(CHECKS) + len(FEATURE_CHECKS)
+    assert len(missing) == len(CHECKS)
 
 
 def test_pipeline_module_stays_framework_free():

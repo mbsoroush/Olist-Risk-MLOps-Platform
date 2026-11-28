@@ -46,7 +46,7 @@ def test_command_is_required():
 
 def test_all_pipeline_commands_are_registered():
     parser = build_parser()
-    for command in ("db-init", "build-processed", "validate", "run", "ingest"):
+    for command in ("db-init", "build-processed", "build-features", "validate", "run", "ingest"):
         assert parser.parse_args([command]).command == command
 
 

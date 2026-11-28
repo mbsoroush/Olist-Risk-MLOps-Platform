@@ -16,7 +16,15 @@ from olist_risk.db import DatabaseError, PsycopgRunner, connect
 from olist_risk.ingest.loader import IngestError, load_raw
 from olist_risk.ingest.specs import RAW_TABLES
 from olist_risk.logging_setup import configure_logging
-from olist_risk.pipeline import build_processed, init_database, processed_row_counts, validate
+from olist_risk.pipeline import (
+    SplitSummary,
+    build_features,
+    build_processed,
+    feature_summary,
+    init_database,
+    processed_row_counts,
+    validate,
+)
 from olist_risk.settings import Settings, SettingsError, load_dotenv
 from olist_risk.validation import CheckResult, format_report, has_errors
 
@@ -44,8 +52,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     sub.add_parser("build-processed", help="Rebuild the processed schema from raw.")
+    sub.add_parser("build-features", help="Rebuild the feature table from processed.")
     sub.add_parser("validate", help="Run the data quality checks (exit 1 on errors).")
-    sub.add_parser("run", help="db-init, ingest, build-processed and validate in one go.")
+    sub.add_parser(
+        "run", help="db-init, ingest, build-processed, validate and build-features in one go."
+    )
     return parser
 
 
@@ -92,6 +103,14 @@ def _print_validation(results: list[CheckResult]) -> bool:
     return has_errors(results)
 
 
+def _print_feature_summary(summaries: list[SplitSummary]) -> None:
+    print("features.order_features by split:")
+    for item in summaries:
+        rate = "n/a" if item.late_rate is None else f"{item.late_rate:.1%}"
+        counts = f"rows {item.rows:>8,}  labeled {item.labeled:>8,}"
+        print(f"  {item.split:<12} {counts}  late {rate:>6}")
+
+
 def cmd_db_init(settings: Settings) -> int:
     with connect(settings.database) as conn:
         init_database(PsycopgRunner(conn))
@@ -118,6 +137,15 @@ def cmd_build_processed(settings: Settings) -> int:
     return 0
 
 
+def cmd_build_features(settings: Settings) -> int:
+    with connect(settings.database) as conn:
+        runner = PsycopgRunner(conn)
+        build_features(runner)
+        summaries = feature_summary(runner)
+    _print_feature_summary(summaries)
+    return 0
+
+
 def cmd_validate(settings: Settings) -> int:
     with connect(settings.database) as conn:
         results = validate(PsycopgRunner(conn))
@@ -131,11 +159,20 @@ def cmd_run(settings: Settings) -> int:
         raw_counts = load_raw(conn, settings.raw_dir)
         build_processed(runner)
         processed_counts = processed_row_counts(runner)
-        results = validate(runner)
-    print("raw tables loaded:")
-    _print_counts(RAW_SCHEMA, raw_counts)
-    print("processed tables built:")
-    _print_counts(PROCESSED_SCHEMA, processed_counts)
+        print("raw tables loaded:")
+        _print_counts(RAW_SCHEMA, raw_counts)
+        print("processed tables built:")
+        _print_counts(PROCESSED_SCHEMA, processed_counts)
+        print()
+        interim = validate(runner, include_features=False)
+        if has_errors(interim):
+            print("data checks failed; features were not built\n")
+            _print_validation(interim)
+            return 1
+        build_features(runner)
+        summaries = feature_summary(runner)
+        results = validate(runner, include_features=True)
+    _print_feature_summary(summaries)
     print()
     return 1 if _print_validation(results) else 0
 
@@ -167,6 +204,8 @@ def main(
             return cmd_ingest(settings, args.tables)
         if args.command == "build-processed":
             return cmd_build_processed(settings)
+        if args.command == "build-features":
+            return cmd_build_features(settings)
         if args.command == "validate":
             return cmd_validate(settings)
         if args.command == "run":

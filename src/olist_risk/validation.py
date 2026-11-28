@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from olist_risk.db import SqlRunner
+from olist_risk.features import SPLITS
 from olist_risk.ingest.specs import RAW_TABLES
 
 ERROR = "error"
@@ -169,6 +170,66 @@ CHECKS: tuple[Check, ...] = (
         "review_id values that appear more than once",
         "SELECT count(*) FROM (SELECT review_id FROM processed.order_reviews "
         "GROUP BY review_id HAVING count(*) > 1) AS d",
+    ),
+)
+
+
+def _splits_without_labels_sql() -> str:
+    values = ", ".join(f"('{split}')" for split in SPLITS)
+    return (
+        f"SELECT count(*) FROM (VALUES {values}) AS v(split) "
+        "WHERE NOT EXISTS (SELECT 1 FROM features.order_features AS f "
+        "WHERE f.split = v.split AND f.label_is_late IS NOT NULL)"
+    )
+
+
+# Checks on the feature table. They only run once it exists (see pipeline.validate).
+FEATURE_CHECKS: tuple[Check, ...] = (
+    Check(
+        "features_empty",
+        ERROR,
+        "Feature table has no rows",
+        "SELECT (count(*) = 0)::int FROM features.order_features",
+    ),
+    Check(
+        "features_splits_without_labels",
+        ERROR,
+        "Splits (train, validation, test) that have no labeled orders",
+        _splits_without_labels_sql(),
+    ),
+    Check(
+        "features_missing_orders",
+        ERROR,
+        "Orders with items and a purchase time that are missing from the feature table",
+        "SELECT count(*) FROM processed.orders AS o "
+        "WHERE o.purchase_ts IS NOT NULL "
+        "AND EXISTS (SELECT 1 FROM processed.order_items AS i WHERE i.order_id = o.order_id) "
+        "AND NOT EXISTS (SELECT 1 FROM features.order_features AS f WHERE f.order_id = o.order_id)",
+    ),
+    Check(
+        "features_late_rate_implausible",
+        WARN,
+        "Overall late rate outside 1%-30% (would point to a label bug)",
+        "SELECT (avg(label_is_late::double precision) NOT BETWEEN 0.01 AND 0.30)::int "
+        "FROM features.order_features WHERE label_is_late IS NOT NULL",
+    ),
+    Check(
+        "features_negative_promised_days",
+        WARN,
+        "Orders whose estimated delivery date is before the purchase date",
+        "SELECT count(*) FROM features.order_features WHERE promised_days < 0",
+    ),
+    Check(
+        "features_distance_missing",
+        WARN,
+        "Orders without a seller-to-customer distance",
+        "SELECT count(*) FROM features.order_features WHERE distance_km IS NULL",
+    ),
+    Check(
+        "features_seller_cold_start",
+        WARN,
+        "Orders whose seller had no delivered orders yet (no history)",
+        "SELECT count(*) FROM features.order_features WHERE seller_hist_orders = 0",
     ),
 )
 

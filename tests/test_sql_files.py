@@ -6,7 +6,7 @@ from olist_risk.constants import PROCESSED_SQL, PROCESSED_TABLES, SCHEMAS_SQL
 from olist_risk.ingest.specs import RAW_TABLES
 from olist_risk.sql_files import list_sql_files, read_sql
 from olist_risk.sql_utils import split_statements
-from olist_risk.validation import CHECKS
+from olist_risk.validation import CHECKS, FEATURE_CHECKS
 
 
 def test_the_expected_sql_files_are_packaged():
@@ -54,9 +54,11 @@ def test_schema_script_is_idempotent_and_creates_the_load_log():
 def test_validation_only_references_tables_that_exist():
     processed = set(PROCESSED_TABLES)
     raw = {spec.name for spec in RAW_TABLES}
-    for check in CHECKS:
+    features = {"order_features"}
+    for check in CHECKS + FEATURE_CHECKS:
         assert set(re.findall(r"processed\.(\w+)", check.sql)) <= processed, check.name
         assert set(re.findall(r"raw\.(\w+)", check.sql)) <= raw, check.name
+        assert set(re.findall(r"features\.(\w+)", check.sql)) <= features, check.name
 
 
 # Source columns the processed layer drops on purpose (messy free-text duplicates).

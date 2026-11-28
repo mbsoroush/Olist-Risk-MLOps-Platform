@@ -121,13 +121,14 @@ def test_conn(test_db):
 
 @pytest.fixture
 def conn(test_conn, test_db):
-    """A clean test database: raw and processed schemas dropped before every test."""
+    """A clean test database: raw, processed and features schemas dropped before every test."""
     test_conn.rollback()
     current = test_conn.execute("SELECT current_database()").fetchone()[0]
     assert current == test_db.test_name
     assert current != test_db.name
     test_conn.execute("DROP SCHEMA IF EXISTS raw CASCADE")
     test_conn.execute("DROP SCHEMA IF EXISTS processed CASCADE")
+    test_conn.execute("DROP SCHEMA IF EXISTS features CASCADE")
     test_conn.commit()
     return test_conn
 

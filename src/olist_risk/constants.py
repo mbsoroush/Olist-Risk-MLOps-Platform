@@ -7,6 +7,10 @@ PROCESSED_SCHEMA = "processed"
 
 SCHEMAS_SQL = "001_schemas.sql"
 PROCESSED_SQL = "100_build_processed.sql"
+FEATURES_SQL = "200_build_features.sql"
+
+FEATURES_SCHEMA = "features"
+FEATURE_VERSION = "v1"
 
 PROCESSED_TABLES = (
     "customers",

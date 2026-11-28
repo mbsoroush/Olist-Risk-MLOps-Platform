@@ -18,7 +18,7 @@ estimated delivery date, **using only information available at decision time**
 |------|-------|--------|
 | 0 | Foundation: repo layout, tooling, CI, Docker Compose skeleton | done |
 | 1 | Data layer: CSV to PostgreSQL, `raw` vs `processed` schemas, validation | done |
-| 2 | Reproducible feature table (leakage-safe) | planned |
+| 2 | Reproducible feature table (leakage-safe) | done |
 | 3 | Modeling and MLflow tracking (baseline, gradient boosting, PyTorch MLP) | planned |
 | 4 | Airflow DAG: load, features, train, register, API smoke test | planned |
 | 5 | FastAPI service: `/health`, `/model-info`, `/predict`, `/metrics` | planned |
@@ -56,8 +56,9 @@ make pipeline
 ```
 
 This runs, in one transaction: create schemas, load the CSVs into `raw`, rebuild `processed`,
-and run the data quality checks. The steps are also available one by one:
-`olist-risk db-init | ingest | build-processed | validate`.
+run the data quality checks and, if they pass, build the feature table. The steps are also
+available one by one:
+`olist-risk db-init | ingest | build-processed | validate | build-features`.
 
 Integration tests (real PostgreSQL, separate `olist_test` database):
 
@@ -103,6 +104,22 @@ docker/postgres/     PostgreSQL init scripts (creates the separate test database
 - Primary keys are enforced; referential problems and known data quirks are reported by
   `olist-risk validate` (errors fail the run, warnings are documented quirks).
 - Reviews are loaded but written after delivery, so they are never used as features.
+
+## Feature table (Part 2)
+
+`features.order_features` has one row per order with at least one item, built by
+`src/olist_risk/sql/200_build_features.sql`. The column contract lives in
+`src/olist_risk/features.py`; see [docs/feature_dictionary.md](docs/feature_dictionary.md).
+
+- **Decision time** is the purchase timestamp: only checkout-time information is used.
+- **Label:** late means the delivery date is after the estimated delivery date, compared by
+  calendar date (the estimate is stored as midnight). Only delivered orders have a label.
+- **Seller history** (late rate, delay, volume) uses only orders delivered strictly before the
+  order's purchase time (point-in-time).
+- **Split** is by purchase date, never random: train before 2018-04-01, validation until
+  2018-06-01, test after.
+- **Leakage is tested**: a static test confines outcome columns to marked SQL blocks, and an
+  integration test proves features do not change when later outcomes change.
 
 ## Development-only caveats
 
