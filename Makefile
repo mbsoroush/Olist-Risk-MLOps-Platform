@@ -2,7 +2,7 @@ PYTHON ?= python
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint format test test-db check up down logs psql docker-build doctor \
-	ingest process features validate pipeline clean
+	ingest process features validate pipeline mlflow-up mlflow-local mlflow-start mlflow-stop train experiment clean
 
 help:
 	@echo "install       install the package and dev tools into the active venv"
@@ -22,11 +22,17 @@ help:
 	@echo "features      rebuild the feature table from processed"
 	@echo "validate      run the data quality checks"
 	@echo "pipeline      ingest + process + validate + features in one transaction"
+	@echo "mlflow-up     start PostgreSQL and the MLflow server (http://localhost:5001)"
+	@echo "mlflow-local  run MLflow from the venv (no Docker); keep it running in its own terminal"
+	@echo "mlflow-start  run MLflow from the venv in the background (log: data/mlflow-server.log)"
+	@echo "mlflow-stop   stop the background MLflow server"
+	@echo "train         train models, track them in MLflow, register the champion"
+	@echo "experiment    compare model variants on validation and a rolling backtest"
 	@echo "clean         remove caches"
 
 install:
 	$(PYTHON) -m pip install --upgrade pip
-	$(PYTHON) -m pip install -e ".[dev]"
+	$(PYTHON) -m pip install -e ".[dev,train]"
 
 lint:
 	ruff check .
@@ -76,6 +82,27 @@ validate:
 
 pipeline:
 	olist-risk run
+
+mlflow-up:
+	docker compose up -d --wait postgres
+	olist-risk mlflow-db-init
+	docker compose up -d --build --wait mlflow
+
+mlflow-local:
+	olist-risk mlflow-serve
+
+mlflow-start:
+	nohup olist-risk mlflow-serve > data/mlflow-server.log 2>&1 &
+	@echo "MLflow is starting; log: data/mlflow-server.log (give it about 10 seconds)"
+
+mlflow-stop:
+	-pkill -f "mlflow server --host 127.0.0.1"
+
+train:
+	olist-risk train
+
+experiment:
+	olist-risk experiment
 
 clean:
 	rm -rf .pytest_cache .ruff_cache build dist src/*.egg-info

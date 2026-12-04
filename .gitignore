@@ -15,6 +15,7 @@ htmlcov/
 !/data/.gitkeep
 
 mlruns/
+.ipynb_checkpoints/
 *.log
 
 .DS_Store

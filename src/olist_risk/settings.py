@@ -67,12 +67,14 @@ class DatabaseSettings:
     password: str | None = field(default=None, repr=False)
     test_name: str = "olist_test"
 
-    def connection_url(self) -> str:
+    def connection_url(self, database: str | None = None, driver: str = "postgresql") -> str:
+        """URL for ``database`` (default: the main one) on this server."""
         if not self.password:
             raise SettingsError(f"{c.ENV_POSTGRES_PASSWORD} is not set (see .env.example).")
         user = quote(self.user, safe="")
         password = quote(self.password, safe="")
-        return f"postgresql://{user}:{password}@{self.host}:{self.port}/{self.name}"
+        target = database or self.name
+        return f"{driver}://{user}:{password}@{self.host}:{self.port}/{target}"
 
     def masked_url(self) -> str:
         return f"postgresql://{self.user}:***@{self.host}:{self.port}/{self.name}"
@@ -92,6 +94,8 @@ class Settings:
     database: DatabaseSettings
     data_dir: Path
     log_level: str
+    mlflow_tracking_uri: str = c.DEFAULT_MLFLOW_URI
+    mlflow_db_name: str = "mlflow"
 
     @property
     def raw_dir(self) -> Path:
@@ -128,4 +132,6 @@ class Settings:
             database=database,
             data_dir=Path(env.get(c.ENV_DATA_DIR, "data")),
             log_level=level,
+            mlflow_tracking_uri=env.get(c.ENV_MLFLOW_TRACKING_URI, c.DEFAULT_MLFLOW_URI),
+            mlflow_db_name=env.get(c.ENV_MLFLOW_DB_NAME, "mlflow"),
         )

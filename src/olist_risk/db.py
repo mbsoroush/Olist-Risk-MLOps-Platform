@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any, Protocol
@@ -55,5 +56,36 @@ def connect(db: DatabaseSettings) -> Iterator[Any]:
     try:
         with psycopg.connect(url) as conn:
             yield conn
+    except psycopg.Error as exc:
+        raise DatabaseError(str(exc).strip()) from exc
+
+
+_DATABASE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
+
+
+def validate_database_name(name: str) -> str:
+    """Only plain identifiers are accepted as database names."""
+    if not _DATABASE_NAME.match(name):
+        raise DatabaseError(f"invalid database name {name!r}: use letters, digits and underscores")
+    return name
+
+
+def ensure_database(db: DatabaseSettings, name: str) -> bool:
+    """Create database ``name`` on the same server if it does not exist yet.
+
+    Returns True if it was created, False if it already existed.
+    """
+    validate_database_name(name)
+    url = db.connection_url()
+    import psycopg
+    from psycopg import sql
+
+    try:
+        with psycopg.connect(url, autocommit=True) as conn:
+            exists = conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,))
+            if exists.fetchone():
+                return False
+            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+            return True
     except psycopg.Error as exc:
         raise DatabaseError(str(exc).strip()) from exc

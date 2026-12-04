@@ -6,16 +6,19 @@ Commands are added part by part (ingest, features, train, serve, ...).
 from __future__ import annotations
 
 import argparse
+import os
+import shutil
 import sys
 from collections.abc import MutableMapping, Sequence
 from pathlib import Path
 
 from olist_risk import __version__
 from olist_risk.constants import MIN_PYTHON, PROCESSED_SCHEMA, RAW_SCHEMA
-from olist_risk.db import DatabaseError, PsycopgRunner, connect
+from olist_risk.db import DatabaseError, PsycopgRunner, connect, ensure_database
 from olist_risk.ingest.loader import IngestError, load_raw
 from olist_risk.ingest.specs import RAW_TABLES
 from olist_risk.logging_setup import configure_logging
+from olist_risk.mlflow_server import build_server_command
 from olist_risk.pipeline import (
     SplitSummary,
     build_features,
@@ -26,6 +29,8 @@ from olist_risk.pipeline import (
     validate,
 )
 from olist_risk.settings import Settings, SettingsError, load_dotenv
+from olist_risk.training.config import MODEL_KINDS, TrainConfig, TrainingError
+from olist_risk.training.variants import VARIANTS
 from olist_risk.validation import CheckResult, format_report, has_errors
 
 
@@ -52,12 +57,56 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     sub.add_parser("build-processed", help="Rebuild the processed schema from raw.")
+    sub.add_parser("mlflow-db-init", help="Create the PostgreSQL database MLflow stores runs in.")
+    sub.add_parser(
+        "mlflow-serve",
+        help="Run the MLflow server from this virtual environment (no Docker needed).",
+    )
+    train = sub.add_parser(
+        "train", help="Train models, track them in MLflow, register the champion."
+    )
+    train.add_argument(
+        "--model",
+        action="append",
+        dest="models",
+        choices=list(MODEL_KINDS),
+        help="Train only this model (repeatable). Default: all models.",
+    )
+    train.add_argument(
+        "--no-register", action="store_true", help="Do not register the champion in MLflow."
+    )
+    train.add_argument("--tracking-uri", help="MLflow tracking URI (default from the environment).")
+
+    sub.add_parser("variants", help="List the model variants that can be trained or compared.")
+    experiment = sub.add_parser(
+        "experiment", help="Compare model variants on validation and a rolling backtest."
+    )
+    experiment.add_argument(
+        "--variant",
+        action="append",
+        dest="variants",
+        choices=list(MODEL_KINDS),
+        help="Compare only this variant (repeatable). Default: all variants.",
+    )
+    experiment.add_argument(
+        "--tracking-uri", help="MLflow tracking URI (default from the environment)."
+    )
     sub.add_parser("build-features", help="Rebuild the feature table from processed.")
     sub.add_parser("validate", help="Run the data quality checks (exit 1 on errors).")
     sub.add_parser(
         "run", help="db-init, ingest, build-processed, validate and build-features in one go."
     )
     return parser
+
+
+def cmd_variants() -> int:
+    print(f"{'variant':<22} {'algorithm':<9} {'features':>8}  description")
+    for variant in VARIANTS.values():
+        print(
+            f"{variant.name:<22} {variant.algorithm:<9} {len(variant.features()):>8}  "
+            f"{variant.description}"
+        )
+    return 0
 
 
 def cmd_version() -> int:
@@ -89,6 +138,7 @@ def cmd_doctor(settings: Settings, check_db: bool = False) -> int:
     print(f"  password       {'set' if settings.database.password else 'NOT SET (warning)'}")
     print(f"  data dir       {data_dir}  {'exists' if data_dir.is_dir() else 'missing (warning)'}")
     print(f"  log level      {settings.log_level}")
+    print(f"  mlflow         {settings.mlflow_tracking_uri}")
     db_ok = _check_database(settings) if check_db else True
     return 0 if py_ok and db_ok else 1
 
@@ -146,6 +196,65 @@ def cmd_build_features(settings: Settings) -> int:
     return 0
 
 
+def cmd_mlflow_db_init(settings: Settings) -> int:
+    name = settings.mlflow_db_name
+    created = ensure_database(settings.database, name)
+    print(f"database {name}: {'created' if created else 'already exists'}")
+    return 0
+
+
+def cmd_mlflow_serve(settings: Settings) -> int:
+    executable = shutil.which("mlflow")
+    if executable is None:
+        print("error: mlflow is not installed; run `make install`", file=sys.stderr)
+        return 1
+    artifacts_dir = (settings.data_dir / "mlflow-artifacts").resolve()
+    args, extra_env = build_server_command(settings, artifacts_dir, executable)
+    ensure_database(settings.database, settings.mlflow_db_name)
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    print(f"MLflow server on {settings.mlflow_tracking_uri} (Ctrl+C to stop)", flush=True)
+    os.execvpe(executable, args, {**os.environ, **extra_env})
+
+
+def cmd_train(
+    settings: Settings,
+    models: Sequence[str] | None,
+    register: bool,
+    tracking_uri: str | None,
+) -> int:
+    try:
+        from olist_risk.training.runner import format_report, train_from_database
+    except ImportError as exc:
+        print(f"error: training dependencies are missing ({exc})", file=sys.stderr)
+        print("run `make install` to install them", file=sys.stderr)
+        return 1
+    config = TrainConfig(models=tuple(models) if models else MODEL_KINDS, register=register)
+    report = train_from_database(settings, config, tracking_uri)
+    print(format_report(report))
+    print(f"\nCompare the runs in the MLflow UI: {tracking_uri or settings.mlflow_tracking_uri}")
+    return 1 if report.registration_error else 0
+
+
+def cmd_experiment(
+    settings: Settings, variants: Sequence[str] | None, tracking_uri: str | None
+) -> int:
+    try:
+        from olist_risk.training.experiments import (
+            experiments_from_database,
+            format_experiment_report,
+        )
+    except ImportError as exc:
+        print(f"error: training dependencies are missing ({exc})", file=sys.stderr)
+        print("run `make install` to install them", file=sys.stderr)
+        return 1
+    names = tuple(variants) if variants else MODEL_KINDS
+    results = experiments_from_database(settings, names, TrainConfig(), tracking_uri)
+    print(format_experiment_report(results))
+    print("\nPick the best variant by backtest lift, then train and register it once:")
+    print("  olist-risk train --model <variant>")
+    return 0
+
+
 def cmd_validate(settings: Settings) -> int:
     with connect(settings.database) as conn:
         results = validate(PsycopgRunner(conn))
@@ -185,6 +294,8 @@ def main(
     args = build_parser().parse_args(argv)
     if args.command == "version":
         return cmd_version()
+    if args.command == "variants":
+        return cmd_variants()
 
     if dotenv_path is not None:
         load_dotenv(dotenv_path, environ)
@@ -206,11 +317,19 @@ def main(
             return cmd_build_processed(settings)
         if args.command == "build-features":
             return cmd_build_features(settings)
+        if args.command == "mlflow-db-init":
+            return cmd_mlflow_db_init(settings)
+        if args.command == "mlflow-serve":
+            return cmd_mlflow_serve(settings)
+        if args.command == "experiment":
+            return cmd_experiment(settings, args.variants, args.tracking_uri)
+        if args.command == "train":
+            return cmd_train(settings, args.models, not args.no_register, args.tracking_uri)
         if args.command == "validate":
             return cmd_validate(settings)
         if args.command == "run":
             return cmd_run(settings)
-    except (SettingsError, IngestError, DatabaseError) as exc:
+    except (SettingsError, IngestError, DatabaseError, TrainingError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 2

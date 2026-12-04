@@ -19,7 +19,9 @@ estimated delivery date, **using only information available at decision time**
 | 0 | Foundation: repo layout, tooling, CI, Docker Compose skeleton | done |
 | 1 | Data layer: CSV to PostgreSQL, `raw` vs `processed` schemas, validation | done |
 | 2 | Reproducible feature table (leakage-safe) | done |
-| 3 | Modeling and MLflow tracking (baseline, gradient boosting, PyTorch MLP) | planned |
+| 3a | Modeling and MLflow: baseline, LightGBM, evaluation, model registry | done |
+| 3b | Drift analysis, model variants, rolling backtest, notebooks | done |
+| 3c | PyTorch entity-embedding MLP, compared in the same MLflow experiment | planned |
 | 4 | Airflow DAG: load, features, train, register, API smoke test | planned |
 | 5 | FastAPI service: `/health`, `/model-info`, `/predict`, `/metrics` | planned |
 | 6 | Monitoring: Prometheus metrics and Grafana dashboard | planned |
@@ -66,11 +68,43 @@ Integration tests (real PostgreSQL, separate `olist_test` database):
 make test-db
 ```
 
+### Train and track models (Part 3a)
+
+```bash
+make install
+make mlflow-up
+make train
+```
+
+`make mlflow-up` starts PostgreSQL and an MLflow server (http://localhost:5001) whose runs are
+stored in a separate `mlflow` database. `make train` trains the baseline and LightGBM,
+logs everything to MLflow, picks the champion on validation, evaluates it once on the test split
+and registers it with the alias `champion`. On macOS, LightGBM needs `brew install libomp`.
+If Docker images cannot be pulled on your network, use `make mlflow-start` (background, stop it
+with `make mlflow-stop`) or `make mlflow-local` (foreground, in a separate terminal) instead of
+`make mlflow-up`: they serve MLflow from the virtual environment with the same Postgres backend. Set `MLFLOW_PORT` and `MLFLOW_TRACKING_URI` in `.env` if the default port is
+taken by another project.
+### Understand and improve the model (Part 3b)
+
+```bash
+olist-risk variants
+make experiment
+```
+
+`make experiment` compares model variants on validation and on a rolling backtest (train before
+each month, evaluate on that month); every variant is an MLflow run. Notebooks in `notebooks/`
+(select the `.venv` kernel in VS Code) show the drift analysis and let you try your own ideas.
+Then `olist-risk train --model <variant>` trains and registers the winner.
+Details: [docs/modeling.md](docs/modeling.md).
+
 ## Layout
 
 ```text
 src/olist_risk/      package: settings, CLI, db access, pipeline steps, validation
 src/olist_risk/ingest/   raw table specs and the COPY loader
+src/olist_risk/training/ models, evaluation, MLflow tracking and the training flow
+docker/mlflow/       image for the MLflow tracking server
+notebooks/           read-only notebooks: drift and errors, experiments
 src/olist_risk/sql/      numbered SQL files (single source of truth for CLI, tests, DAGs)
 tests/               unit tests (fast, no database)
 tests/integration/   integration tests against the separate test database

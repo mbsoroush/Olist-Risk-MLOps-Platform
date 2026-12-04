@@ -117,3 +117,22 @@ def test_load_dotenv_missing_file_is_a_noop(tmp_path):
     environ = {}
     assert load_dotenv(tmp_path / "nope.env", environ) == []
     assert environ == {}
+
+
+def test_mlflow_settings_have_defaults_and_can_be_overridden():
+    default = Settings.from_env({})
+    assert default.mlflow_tracking_uri == "http://localhost:5001"
+    assert default.mlflow_db_name == "mlflow"
+    custom = Settings.from_env(
+        {"MLFLOW_TRACKING_URI": "http://mlflow:5000", "MLFLOW_DB_NAME": "tracking"}
+    )
+    assert custom.mlflow_tracking_uri == "http://mlflow:5000"
+    assert custom.mlflow_db_name == "tracking"
+
+
+def test_connection_url_can_target_another_database_and_driver():
+    db = DatabaseSettings(password="p@ss", port=5433)
+    assert db.connection_url("mlflow") == "postgresql://olist:p%40ss@localhost:5433/mlflow"
+    url = db.connection_url("mlflow", driver="postgresql+psycopg")
+    assert url == "postgresql+psycopg://olist:p%40ss@localhost:5433/mlflow"
+    assert db.connection_url() == "postgresql://olist:p%40ss@localhost:5433/olist"

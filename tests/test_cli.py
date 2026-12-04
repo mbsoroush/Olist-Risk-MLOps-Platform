@@ -46,7 +46,15 @@ def test_command_is_required():
 
 def test_all_pipeline_commands_are_registered():
     parser = build_parser()
-    for command in ("db-init", "build-processed", "build-features", "validate", "run", "ingest"):
+    for command in (
+        "db-init",
+        "build-processed",
+        "build-features",
+        "validate",
+        "run",
+        "ingest",
+        "mlflow-serve",
+    ):
         assert parser.parse_args([command]).command == command
 
 
@@ -68,3 +76,61 @@ def test_ingest_rejects_unknown_tables():
 def test_database_commands_need_a_password(capsys):
     assert main(["validate"], environ={}, dotenv_path=None) == 1
     assert "POSTGRES_PASSWORD" in capsys.readouterr().err
+
+
+def test_doctor_shows_the_mlflow_address(capsys, tmp_path):
+    environ = {"OLIST_DATA_DIR": str(tmp_path), "MLFLOW_TRACKING_URI": "http://mlflow:5000"}
+    assert main(["doctor"], environ=environ, dotenv_path=None) == 0
+    assert "http://mlflow:5000" in capsys.readouterr().out
+
+
+def test_train_options_are_parsed():
+    parser = build_parser()
+    args = parser.parse_args(["train"])
+    assert (args.models, args.no_register, args.tracking_uri) == (None, False, None)
+    args = parser.parse_args(
+        ["train", "--model", "baseline", "--no-register", "--tracking-uri", "http://x:1"]
+    )
+    assert args.models == ["baseline"]
+    assert args.no_register is True
+    assert args.tracking_uri == "http://x:1"
+
+
+def test_train_rejects_unknown_models():
+    with pytest.raises(SystemExit) as exc:
+        build_parser().parse_args(["train", "--model", "magic"])
+    assert exc.value.code == 2
+
+
+def test_mlflow_db_init_is_registered_and_needs_a_password(capsys):
+    assert build_parser().parse_args(["mlflow-db-init"]).command == "mlflow-db-init"
+    assert main(["mlflow-db-init"], environ={}, dotenv_path=None) == 1
+    assert "POSTGRES_PASSWORD" in capsys.readouterr().err
+
+
+def test_variants_command_lists_every_variant_without_needing_a_database(capsys):
+    from olist_risk.training.variants import VARIANTS
+
+    assert main(["variants"]) == 0
+    out = capsys.readouterr().out
+    for name in VARIANTS:
+        assert name in out
+
+
+def test_experiment_options_are_parsed():
+    parser = build_parser()
+    args = parser.parse_args(["experiment"])
+    assert (args.variants, args.tracking_uri) == (None, None)
+    args = parser.parse_args(["experiment", "--variant", "baseline", "--variant", "lightgbm"])
+    assert args.variants == ["baseline", "lightgbm"]
+
+
+def test_experiment_rejects_unknown_variants():
+    with pytest.raises(SystemExit) as exc:
+        build_parser().parse_args(["experiment", "--variant", "magic"])
+    assert exc.value.code == 2
+
+
+def test_train_accepts_any_variant_name():
+    args = build_parser().parse_args(["train", "--model", "lightgbm_regularized"])
+    assert args.models == ["lightgbm_regularized"]
