@@ -190,3 +190,17 @@ def test_the_gate_floors_are_configurable():
     assert len(ev.evaluate_gate(_test_metrics(0.08, 0.036, 0.66), strict)) == 2
     lenient = TrainConfig(min_test_lift=0.0, min_test_roc_auc=0.0)
     assert ev.evaluate_gate(_test_metrics(0.04, 0.036, 0.47), lenient) == []
+
+
+def test_risk_bands_use_the_threshold_and_the_riskiest_tenth():
+    scores = np.linspace(0.0, 1.0, 1001)
+    bands = ev.compute_risk_bands(scores, threshold=0.3)
+    assert bands["medium"] == pytest.approx(0.3)
+    assert bands["high"] == pytest.approx(0.9)
+    assert (scores >= bands["high"]).mean() == pytest.approx(0.1, abs=0.002)
+
+
+def test_high_risk_never_starts_below_the_decision_threshold():
+    scores = np.linspace(0.0, 0.2, 500)
+    bands = ev.compute_risk_bands(scores, threshold=0.5)
+    assert bands["high"] == pytest.approx(0.5)

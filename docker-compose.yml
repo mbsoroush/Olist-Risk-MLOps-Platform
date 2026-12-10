@@ -63,6 +63,31 @@ services:
       postgres:
         condition: service_healthy
 
+  api:
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.11-slim}
+    profiles: ["api"]
+    environment:
+      MLFLOW_TRACKING_URI: ${API_MLFLOW_TRACKING_URI:-http://host.docker.internal:5002}
+      OLIST_MODEL_ALIAS: ${OLIST_MODEL_ALIAS:-champion}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
 volumes:
   pgdata:
   mlflow-artifacts:

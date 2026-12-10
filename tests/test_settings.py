@@ -136,3 +136,8 @@ def test_connection_url_can_target_another_database_and_driver():
     url = db.connection_url("mlflow", driver="postgresql+psycopg")
     assert url == "postgresql+psycopg://olist:p%40ss@localhost:5433/mlflow"
     assert db.connection_url() == "postgresql://olist:p%40ss@localhost:5433/olist"
+
+
+def test_the_served_model_alias_defaults_to_champion_and_can_be_changed():
+    assert Settings.from_env({}).model_alias == "champion"
+    assert Settings.from_env({"OLIST_MODEL_ALIAS": "candidate"}).model_alias == "candidate"

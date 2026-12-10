@@ -28,6 +28,7 @@ from olist_risk.pipeline import (
     processed_row_counts,
     validate,
 )
+from olist_risk.serving.smoke import SmokeError, fetch_sample_payload, run_smoke_test
 from olist_risk.settings import Settings, SettingsError, load_dotenv
 from olist_risk.training.config import MODEL_KINDS, TrainConfig, TrainingError
 from olist_risk.training.variants import VARIANTS
@@ -78,6 +79,11 @@ def build_parser() -> argparse.ArgumentParser:
     train.add_argument("--tracking-uri", help="MLflow tracking URI (default from the environment).")
 
     sub.add_parser("variants", help="List the model variants that can be trained or compared.")
+    serve = sub.add_parser("serve", help="Run the prediction API (serves the champion model).")
+    serve.add_argument("--host", default="127.0.0.1", help="Address to listen on.")
+    serve.add_argument("--port", type=int, default=8000, help="Port to listen on.")
+    smoke = sub.add_parser("smoke-test", help="Call a running API with a real order and check it.")
+    smoke.add_argument("--url", default="http://127.0.0.1:8000", help="Base URL of the API.")
     experiment = sub.add_parser(
         "experiment", help="Compare model variants on validation and a rolling backtest."
     )
@@ -255,6 +261,34 @@ def cmd_experiment(
     return 0
 
 
+def cmd_serve(settings: Settings, host: str, port: int) -> int:
+    try:
+        import uvicorn
+    except ImportError as exc:
+        print(f"error: serving dependencies are missing ({exc})", file=sys.stderr)
+        print("run `make install` to install them", file=sys.stderr)
+        return 1
+    print(f"serving the {settings.model_alias!r} model from {settings.mlflow_tracking_uri}")
+    uvicorn.run(
+        "olist_risk.serving.app:create_app_from_env",
+        factory=True,
+        host=host,
+        port=port,
+        log_level=settings.log_level.lower(),
+    )
+    return 0
+
+
+def cmd_smoke_test(settings: Settings, url: str) -> int:
+    with connect(settings.database) as conn:
+        payload = fetch_sample_payload(conn)
+    result = run_smoke_test(url, payload)
+    print(f"smoke test passed against {url}")
+    for check in result.checks:
+        print(f"  ok  {check}")
+    return 0
+
+
 def cmd_validate(settings: Settings) -> int:
     with connect(settings.database) as conn:
         results = validate(PsycopgRunner(conn))
@@ -321,6 +355,10 @@ def main(
             return cmd_mlflow_db_init(settings)
         if args.command == "mlflow-serve":
             return cmd_mlflow_serve(settings)
+        if args.command == "serve":
+            return cmd_serve(settings, args.host, args.port)
+        if args.command == "smoke-test":
+            return cmd_smoke_test(settings, args.url)
         if args.command == "experiment":
             return cmd_experiment(settings, args.variants, args.tracking_uri)
         if args.command == "train":
@@ -329,7 +367,7 @@ def main(
             return cmd_validate(settings)
         if args.command == "run":
             return cmd_run(settings)
-    except (SettingsError, IngestError, DatabaseError, TrainingError) as exc:
+    except (SettingsError, IngestError, DatabaseError, TrainingError, SmokeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 2

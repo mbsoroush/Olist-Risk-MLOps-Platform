@@ -22,9 +22,9 @@ estimated delivery date, **using only information available at decision time**
 | 3a | Modeling and MLflow: baseline, LightGBM, evaluation, model registry | done |
 | 3b | Drift analysis, model variants, rolling backtest, notebooks | done |
 | 3c | PyTorch entity-embedding MLP, compared in the same MLflow experiment | planned |
-| 4 | Airflow DAG: load, features, train, register, API smoke test | planned |
-| 5 | FastAPI service: `/health`, `/model-info`, `/predict`, `/metrics` | planned |
-| 6 | Monitoring: Prometheus metrics and Grafana dashboard | planned |
+| 4 | Prediction service (FastAPI): `/health`, `/model-info`, `/predict`, `/predict/batch`, `/metrics` | done |
+| 5 | Monitoring: Prometheus metrics and Grafana dashboard | planned |
+| 6 | Airflow DAG: load, features, train, register, API smoke test | planned |
 | 7 | Documentation, report, screenshots, release | planned |
 
 ## Quickstart
@@ -97,12 +97,24 @@ each month, evaluate on that month); every variant is an MLflow run. Notebooks i
 Then `olist-risk train --model <variant>` trains and registers the winner.
 Details: [docs/modeling.md](docs/modeling.md).
 
+### Serve the model (Part 4)
+
+```bash
+make serve
+make smoke-test
+```
+
+`make serve` runs the API on http://127.0.0.1:8000 with the model that carries the `champion`
+alias in MLflow; `make smoke-test` calls it with a real order and checks the answer.
+Details and the metric list: [docs/api.md](docs/api.md).
+
 ## Layout
 
 ```text
 src/olist_risk/      package: settings, CLI, db access, pipeline steps, validation
 src/olist_risk/ingest/   raw table specs and the COPY loader
 src/olist_risk/training/ models, evaluation, MLflow tracking and the training flow
+src/olist_risk/serving/  prediction API: scoring, risk levels, explanations, metrics
 docker/mlflow/       image for the MLflow tracking server
 notebooks/           read-only notebooks: drift and errors, experiments
 src/olist_risk/sql/      numbered SQL files (single source of truth for CLI, tests, DAGs)

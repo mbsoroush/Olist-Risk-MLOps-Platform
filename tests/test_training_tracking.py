@@ -97,3 +97,18 @@ def test_mlflow_round_trip_registers_a_champion_that_loads_by_alias(tmp_path):
     run = client.get_run(report.champion.run_id)
     assert "test_pr_auc" in run.data.metrics
     assert "val_pr_auc" in run.data.metrics
+
+
+def test_the_model_signature_follows_the_feature_contract():
+    pytest.importorskip("mlflow")
+    from olist_risk.features import CATEGORICAL_FEATURES, FEATURE_COLUMNS, NUMERIC_FEATURES
+    from olist_risk.training.tracking import feature_signature
+
+    signature = feature_signature()
+    columns = signature.inputs.inputs
+    assert [column.name for column in columns] == list(FEATURE_COLUMNS)
+    assert not any(column.required for column in columns)
+    types = {column.name: str(column.type) for column in columns}
+    assert all("double" in types[name] for name in NUMERIC_FEATURES)
+    assert all("string" in types[name] for name in CATEGORICAL_FEATURES)
+    assert signature.outputs.inputs[0].shape == (-1,)

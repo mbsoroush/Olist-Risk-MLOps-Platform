@@ -41,7 +41,7 @@ def build_server_command(
         "--artifacts-destination",
         str(artifacts_dir),
         "--allowed-hosts",
-        "localhost:*,127.0.0.1:*",
+        "localhost:*,127.0.0.1:*,host.docker.internal:*",
     ]
     # MLflow's SQL store is built and tested with psycopg2. SQLAlchemy 2.1 made psycopg 3 the
     # default driver for plain postgresql:// URLs, and with it MLflow's model-version queries

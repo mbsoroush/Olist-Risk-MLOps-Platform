@@ -39,6 +39,22 @@ def ping(tracking_uri: str, timeout: float = 3.0) -> None:
         ) from exc
 
 
+def feature_signature() -> Any:
+    """The model's input/output contract, built from ``features.py`` instead of guessed from a
+    few example rows: every feature is optional (the pipeline imputes gaps) and the output is
+    the probability of a late delivery, one float per order."""
+    import numpy as np
+    from mlflow.models import ModelSignature
+    from mlflow.types import ColSpec, Schema, TensorSpec
+
+    from olist_risk.features import CATEGORICAL_FEATURES, NUMERIC_FEATURES
+
+    inputs = [ColSpec("double", name, required=False) for name in NUMERIC_FEATURES]
+    inputs += [ColSpec("string", name, required=False) for name in CATEGORICAL_FEATURES]
+    outputs = Schema([TensorSpec(np.dtype("float64"), (-1,))])
+    return ModelSignature(inputs=Schema(inputs), outputs=outputs)
+
+
 def untrusted_types(model: Any) -> list[str]:
     """Types inside our own fitted pipeline that the pickle-free ``skops`` format does not trust
     by default (for example ``numpy.dtype``). MLflow stores this explicit allow-list with the
@@ -180,9 +196,12 @@ class MlflowTracker:
         from mlflow.models import infer_signature
 
         try:
-            signature = infer_signature(x_example, y_example)
+            signature = feature_signature()
         except Exception:
-            signature = None
+            try:
+                signature = infer_signature(x_example, y_example)
+            except Exception:
+                signature = None
         info = mlflow.sklearn.log_model(
             model,
             name="model",

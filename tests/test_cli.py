@@ -134,3 +134,19 @@ def test_experiment_rejects_unknown_variants():
 def test_train_accepts_any_variant_name():
     args = build_parser().parse_args(["train", "--model", "lightgbm_regularized"])
     assert args.models == ["lightgbm_regularized"]
+
+
+def test_serve_and_smoke_test_options_are_parsed():
+    parser = build_parser()
+    serve = parser.parse_args(["serve"])
+    assert (serve.host, serve.port) == ("127.0.0.1", 8000)
+    custom = parser.parse_args(["serve", "--host", "0.0.0.0", "--port", "9000"])
+    assert (custom.host, custom.port) == ("0.0.0.0", 9000)
+    smoke = parser.parse_args(["smoke-test", "--url", "http://api:8000"])
+    assert smoke.url == "http://api:8000"
+    assert parser.parse_args(["smoke-test"]).url == "http://127.0.0.1:8000"
+
+
+def test_smoke_test_needs_a_database_password(capsys):
+    assert main(["smoke-test"], environ={}, dotenv_path=None) == 1
+    assert "POSTGRES_PASSWORD" in capsys.readouterr().err

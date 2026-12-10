@@ -2,7 +2,7 @@ PYTHON ?= python
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint format test test-db check up down logs psql docker-build doctor \
-	ingest process features validate pipeline mlflow-up mlflow-local mlflow-start mlflow-stop train experiment clean
+	ingest process features validate pipeline mlflow-up mlflow-local mlflow-start mlflow-stop train experiment serve smoke-test clean
 
 help:
 	@echo "install       install the package and dev tools into the active venv"
@@ -28,11 +28,13 @@ help:
 	@echo "mlflow-stop   stop the background MLflow server"
 	@echo "train         train models, track them in MLflow, register the champion"
 	@echo "experiment    compare model variants on validation and a rolling backtest"
+	@echo "serve         run the prediction API on http://127.0.0.1:8000"
+	@echo "smoke-test    call the running API with a real order and check the answer"
 	@echo "clean         remove caches"
 
 install:
 	$(PYTHON) -m pip install --upgrade pip
-	$(PYTHON) -m pip install -e ".[dev,train]"
+	$(PYTHON) -m pip install -e ".[dev,train,notebook,serve]"
 
 lint:
 	ruff check .
@@ -103,6 +105,12 @@ train:
 
 experiment:
 	olist-risk experiment
+
+serve:
+	olist-risk serve
+
+smoke-test:
+	olist-risk smoke-test
 
 clean:
 	rm -rf .pytest_cache .ruff_cache build dist src/*.egg-info

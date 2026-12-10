@@ -35,6 +35,7 @@ from olist_risk.training.evaluate import (
     calibration_table,
     champion_by_metric,
     choose_threshold_fbeta,
+    compute_risk_bands,
     evaluate_gate,
     evaluate_split,
     segment_table,
@@ -233,7 +234,14 @@ def _train_one(
         for file_name, payload in (
             ("feature_columns.json", list(variant.features())),
             ("data_lineage.json", lineage),
-            ("threshold.json", {"threshold": threshold, "policy": f"max F{cfg.beta:g}"}),
+            (
+                "threshold.json",
+                {
+                    "threshold": threshold,
+                    "policy": f"max F{cfg.beta:g}",
+                    "risk_bands": compute_risk_bands(valid_scores, threshold),
+                },
+            ),
         ):
             path = workdir / f"{variant.name}_{file_name}"
             path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")

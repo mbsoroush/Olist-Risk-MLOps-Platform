@@ -238,3 +238,12 @@ def evaluate_gate(test_metrics: dict[str, float], cfg: TrainConfig) -> list[str]
     if roc < cfg.min_test_roc_auc:
         failures.append(f"test ROC-AUC {roc:.3f} is below the minimum {cfg.min_test_roc_auc:.3f}")
     return failures
+
+
+def compute_risk_bands(
+    scores: np.ndarray, threshold: float, top_fraction: float = 0.10
+) -> dict[str, float]:
+    """Cut-offs for the API's risk levels: ``medium`` is the chosen decision threshold and
+    ``high`` is the score of the riskiest ``top_fraction`` of validation orders."""
+    high = float(np.quantile(scores, 1.0 - top_fraction))
+    return {"medium": float(threshold), "high": max(float(threshold), high)}

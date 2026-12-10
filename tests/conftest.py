@@ -1,9 +1,19 @@
-"""Skip the training tests when the optional ML dependencies are not installed."""
+"""Skip tests whose optional dependencies are not installed (training and serving extras)."""
 
 import importlib.util
 
-_TRAIN_MODULES = ("numpy", "pandas", "sklearn", "matplotlib")
+
+def _missing(*modules: str) -> bool:
+    return any(importlib.util.find_spec(module) is None for module in modules)
+
 
 collect_ignore_glob: list[str] = []
-if any(importlib.util.find_spec(module) is None for module in _TRAIN_MODULES):
-    collect_ignore_glob = ["test_training_*.py", "training_helpers.py"]
+if _missing("numpy", "pandas", "sklearn", "matplotlib"):
+    collect_ignore_glob += [
+        "test_training_*.py",
+        "test_serving_logic.py",
+        "training_helpers.py",
+        "serving_helpers.py",
+    ]
+if _missing("fastapi", "pydantic", "prometheus_client", "httpx"):
+    collect_ignore_glob += ["test_serving_app.py", "test_serving_schemas.py"]
