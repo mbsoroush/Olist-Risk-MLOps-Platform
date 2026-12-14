@@ -1,0 +1,59 @@
+groups:
+  - name: olist-api
+    rules:
+      - alert: ApiDown
+        expr: up{job="olist-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: The prediction API cannot be scraped
+          description: Prometheus has not reached the API for a minute.
+
+      - alert: HighErrorRate
+        expr: >
+          sum(rate(olist_http_errors_total{path!="/metrics"}[5m]))
+          / sum(rate(olist_http_requests_total{path!="/metrics"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5% of requests fail
+          description: Check /health and the API log (validation errors count as failures).
+
+      - alert: SlowPredictions
+        expr: >
+          histogram_quantile(0.95, sum by (le)
+          (rate(olist_http_request_duration_seconds_bucket{path=~"/predict.*"}[5m]))) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: The 95th percentile prediction latency is above 500 ms
+
+      - alert: RiskDistributionDrift
+        expr: >
+          (
+            sum(increase(olist_prediction_risk_total{risk_level="high"}[30m]))
+            / sum(increase(olist_prediction_risk_total[30m]))
+          ) > 0.25
+          and sum(increase(olist_prediction_risk_total[30m])) > 50
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: The share of high-risk predictions is far above the expected 10%
+          description: The inputs have probably drifted; compare them with the training data.
+
+      - alert: InputDataQualityDrop
+        expr: >
+          (
+            sum(rate(olist_input_missing_share_sum[15m]))
+            / sum(rate(olist_input_missing_share_count[15m]))
+          ) > 0.3
+          and sum(increase(olist_predictions_total[15m])) > 20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 30% of the input features are missing on average

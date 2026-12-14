@@ -7,6 +7,7 @@ from typing import Any
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
+from olist_risk.serving import metric_names as names
 from olist_risk.serving.risk import LEVELS
 
 LATENCY_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0)
@@ -20,50 +21,50 @@ class ServiceMetrics:
     def __init__(self, registry: CollectorRegistry | None = None) -> None:
         self.registry = registry or CollectorRegistry()
         self.requests = Counter(
-            "olist_http_requests_total",
+            names.HTTP_REQUESTS,
             "HTTP requests by method, route and status code.",
             ["method", "path", "status"],
             registry=self.registry,
         )
         self.errors = Counter(
-            "olist_http_errors_total",
+            names.HTTP_ERRORS,
             "HTTP responses with status 400 or above.",
             ["method", "path", "status"],
             registry=self.registry,
         )
         self.latency = Histogram(
-            "olist_http_request_duration_seconds",
+            names.HTTP_LATENCY,
             "Request duration in seconds.",
             ["method", "path"],
             buckets=LATENCY_BUCKETS,
             registry=self.registry,
         )
         self.predictions = Counter(
-            "olist_predictions_total",
+            names.PREDICTIONS,
             "Orders scored, by model version.",
             ["model_version"],
             registry=self.registry,
         )
         self.risk = Counter(
-            "olist_prediction_risk_total",
+            names.RISK,
             "Orders scored, by risk level.",
             ["risk_level"],
             registry=self.registry,
         )
         self.score = Histogram(
-            "olist_prediction_score",
+            names.SCORE,
             "Distribution of predicted late-delivery probabilities.",
             buckets=SCORE_BUCKETS,
             registry=self.registry,
         )
         self.missing = Histogram(
-            "olist_input_missing_share",
+            names.MISSING,
             "Share of the model's input features missing in a request (data quality).",
             buckets=MISSING_BUCKETS,
             registry=self.registry,
         )
         self.model_info = Gauge(
-            "olist_model_info",
+            names.MODEL_INFO,
             "The model being served (value is always 1).",
             ["model_name", "model_version", "variant"],
             registry=self.registry,

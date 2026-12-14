@@ -12,8 +12,11 @@ if _missing("numpy", "pandas", "sklearn", "matplotlib"):
     collect_ignore_glob += [
         "test_training_*.py",
         "test_serving_logic.py",
+        "test_serving_model_store.py",
         "training_helpers.py",
         "serving_helpers.py",
     ]
+if _missing("yaml"):
+    collect_ignore_glob += ["test_monitoring.py"]
 if _missing("fastapi", "pydantic", "prometheus_client", "httpx"):
     collect_ignore_glob += ["test_serving_app.py", "test_serving_schemas.py"]

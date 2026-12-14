@@ -23,7 +23,7 @@ estimated delivery date, **using only information available at decision time**
 | 3b | Drift analysis, model variants, rolling backtest, notebooks | done |
 | 3c | PyTorch entity-embedding MLP, compared in the same MLflow experiment | planned |
 | 4 | Prediction service (FastAPI): `/health`, `/model-info`, `/predict`, `/predict/batch`, `/metrics` | done |
-| 5 | Monitoring: Prometheus metrics and Grafana dashboard | planned |
+| 5 | Monitoring: Prometheus, alert rules, Grafana dashboard, traffic and drift simulator | done |
 | 6 | Airflow DAG: load, features, train, register, API smoke test | planned |
 | 7 | Documentation, report, screenshots, release | planned |
 
@@ -108,6 +108,18 @@ make smoke-test
 alias in MLflow; `make smoke-test` calls it with a real order and checks the answer.
 Details and the metric list: [docs/api.md](docs/api.md).
 
+### Monitor it (Part 5)
+
+```bash
+make api-start
+make monitoring-up
+make traffic
+```
+
+Grafana runs on http://localhost:3001 and Prometheus on http://localhost:9090. The dashboard
+(requests, errors, latency, risk levels, drift signals) is provisioned from code. `make traffic
+DRIFT=0.6` shifts the inputs to show drift. Details: [docs/monitoring.md](docs/monitoring.md).
+
 ## Layout
 
 ```text
@@ -115,6 +127,8 @@ src/olist_risk/      package: settings, CLI, db access, pipeline steps, validati
 src/olist_risk/ingest/   raw table specs and the COPY loader
 src/olist_risk/training/ models, evaluation, MLflow tracking and the training flow
 src/olist_risk/serving/  prediction API: scoring, risk levels, explanations, metrics
+src/olist_risk/monitoring/ the Grafana dashboard as code
+monitoring/         Prometheus config and alerts, Grafana provisioning and dashboard JSON
 docker/mlflow/       image for the MLflow tracking server
 notebooks/           read-only notebooks: drift and errors, experiments
 src/olist_risk/sql/      numbered SQL files (single source of truth for CLI, tests, DAGs)

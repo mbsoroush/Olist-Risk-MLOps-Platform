@@ -2,7 +2,7 @@ PYTHON ?= python
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint format test test-db check up down logs psql docker-build doctor \
-	ingest process features validate pipeline mlflow-up mlflow-local mlflow-start mlflow-stop train experiment serve smoke-test clean
+	ingest process features validate pipeline mlflow-up mlflow-local mlflow-start mlflow-stop train experiment serve api-start api-stop smoke-test monitoring-up monitoring-down traffic dashboard clean
 
 help:
 	@echo "install       install the package and dev tools into the active venv"
@@ -29,6 +29,12 @@ help:
 	@echo "train         train models, track them in MLflow, register the champion"
 	@echo "experiment    compare model variants on validation and a rolling backtest"
 	@echo "serve         run the prediction API on http://127.0.0.1:8000"
+	@echo "api-start     run the API in the background on all interfaces (log: data/api.log)"
+	@echo "api-stop      stop the background API"
+	@echo "monitoring-up start Prometheus (9090) and Grafana (3001) in Docker"
+	@echo "monitoring-down stop Prometheus and Grafana"
+	@echo "traffic       send real orders to the API so the dashboard has data (DRIFT=0.5 shifts inputs)"
+	@echo "dashboard     regenerate the Grafana dashboard JSON"
 	@echo "smoke-test    call the running API with a real order and check the answer"
 	@echo "clean         remove caches"
 
@@ -111,6 +117,26 @@ serve:
 
 smoke-test:
 	olist-risk smoke-test
+
+api-start:
+	nohup olist-risk serve --host 0.0.0.0 > data/api.log 2>&1 &
+	@echo "API is starting; log: data/api.log (give it about 10 seconds)"
+
+api-stop:
+	-pkill -f "olist-risk serve"
+
+monitoring-up:
+	docker compose --profile monitoring up -d prometheus grafana
+	@echo "Grafana http://localhost:3001  Prometheus http://localhost:9090"
+
+monitoring-down:
+	docker compose --profile monitoring stop prometheus grafana
+
+traffic:
+	olist-risk traffic --count 300 --rate 10 --drift $(or $(DRIFT),0)
+
+dashboard:
+	olist-risk build-dashboard
 
 clean:
 	rm -rf .pytest_cache .ruff_cache build dist src/*.egg-info

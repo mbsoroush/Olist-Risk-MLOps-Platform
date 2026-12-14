@@ -19,6 +19,7 @@ from olist_risk.ingest.loader import IngestError, load_raw
 from olist_risk.ingest.specs import RAW_TABLES
 from olist_risk.logging_setup import configure_logging
 from olist_risk.mlflow_server import build_server_command
+from olist_risk.monitoring.dashboard import DASHBOARD_PATH, dashboard_json
 from olist_risk.pipeline import (
     SplitSummary,
     build_features,
@@ -29,6 +30,7 @@ from olist_risk.pipeline import (
     validate,
 )
 from olist_risk.serving.smoke import SmokeError, fetch_sample_payload, run_smoke_test
+from olist_risk.serving.traffic import fetch_orders, run_traffic
 from olist_risk.settings import Settings, SettingsError, load_dotenv
 from olist_risk.training.config import MODEL_KINDS, TrainConfig, TrainingError
 from olist_risk.training.variants import VARIANTS
@@ -79,6 +81,20 @@ def build_parser() -> argparse.ArgumentParser:
     train.add_argument("--tracking-uri", help="MLflow tracking URI (default from the environment).")
 
     sub.add_parser("variants", help="List the model variants that can be trained or compared.")
+    dashboard = sub.add_parser("build-dashboard", help="Write the Grafana dashboard JSON.")
+    dashboard.add_argument(
+        "--check", action="store_true", help="Only check that the committed file is up to date."
+    )
+    traffic = sub.add_parser(
+        "traffic", help="Send real orders to the API so the dashboards show live data."
+    )
+    traffic.add_argument("--url", default="http://127.0.0.1:8000", help="Base URL of the API.")
+    traffic.add_argument("--count", type=int, default=200, help="Number of orders to send.")
+    traffic.add_argument("--rate", type=float, default=5.0, help="Requests per second.")
+    traffic.add_argument(
+        "--drift", type=float, default=0.0, help="Share of orders shifted to look harder (0 to 1)."
+    )
+    traffic.add_argument("--seed", type=int, default=0, help="Random seed.")
     serve = sub.add_parser("serve", help="Run the prediction API (serves the champion model).")
     serve.add_argument("--host", default="127.0.0.1", help="Address to listen on.")
     serve.add_argument("--port", type=int, default=8000, help="Port to listen on.")
@@ -261,6 +277,36 @@ def cmd_experiment(
     return 0
 
 
+def cmd_build_dashboard(check: bool) -> int:
+    target = Path(DASHBOARD_PATH)
+    content = dashboard_json()
+    if check:
+        current = target.read_text(encoding="utf-8") if target.is_file() else ""
+        if current != content:
+            print(f"{target} is out of date; run `olist-risk build-dashboard`", file=sys.stderr)
+            return 1
+        print(f"{target} is up to date")
+        return 0
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    print(f"wrote {target}")
+    return 0
+
+
+def cmd_traffic(
+    settings: Settings, url: str, count: int, rate: float, drift: float, seed: int
+) -> int:
+    with connect(settings.database) as conn:
+        payloads = fetch_orders(conn, count)
+    print(f"sending {len(payloads)} orders to {url} (drift {drift:.0%}, {rate:g} per second)")
+    summary = run_traffic(url, payloads, rate=rate, drift=drift, seed=seed)
+    levels = ", ".join(f"{k} {v}" for k, v in sorted(summary.by_risk_level.items()))
+    print(f"done in {summary.seconds:.1f}s: {summary.ok} ok, {summary.errors} errors")
+    print(f"risk levels: {levels or 'none'}; high-risk share {summary.high_share:.1%}")
+    print(f"mean predicted probability {summary.mean_probability:.3f}")
+    return 1 if summary.errors else 0
+
+
 def cmd_serve(settings: Settings, host: str, port: int) -> int:
     try:
         import uvicorn
@@ -330,6 +376,8 @@ def main(
         return cmd_version()
     if args.command == "variants":
         return cmd_variants()
+    if args.command == "build-dashboard":
+        return cmd_build_dashboard(args.check)
 
     if dotenv_path is not None:
         load_dotenv(dotenv_path, environ)
@@ -355,6 +403,8 @@ def main(
             return cmd_mlflow_db_init(settings)
         if args.command == "mlflow-serve":
             return cmd_mlflow_serve(settings)
+        if args.command == "traffic":
+            return cmd_traffic(settings, args.url, args.count, args.rate, args.drift, args.seed)
         if args.command == "serve":
             return cmd_serve(settings, args.host, args.port)
         if args.command == "smoke-test":
