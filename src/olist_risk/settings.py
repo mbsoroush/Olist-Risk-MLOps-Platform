@@ -96,6 +96,7 @@ class Settings:
     log_level: str
     mlflow_tracking_uri: str = c.DEFAULT_MLFLOW_URI
     mlflow_db_name: str = "mlflow"
+    airflow_db_name: str = "airflow"
     model_alias: str = c.CHAMPION_ALIAS
 
     @property
@@ -135,5 +136,6 @@ class Settings:
             log_level=level,
             mlflow_tracking_uri=env.get(c.ENV_MLFLOW_TRACKING_URI, c.DEFAULT_MLFLOW_URI),
             mlflow_db_name=env.get(c.ENV_MLFLOW_DB_NAME, "mlflow"),
+            airflow_db_name=env.get(c.ENV_AIRFLOW_DB_NAME, "airflow"),
             model_alias=env.get(c.ENV_MODEL_ALIAS, c.CHAMPION_ALIAS),
         )

@@ -130,6 +130,13 @@ def test_mlflow_settings_have_defaults_and_can_be_overridden():
     assert custom.mlflow_db_name == "tracking"
 
 
+def test_airflow_database_name_has_a_default_and_can_be_overridden():
+    assert Settings.from_env({}).airflow_db_name == "airflow"
+    assert (
+        Settings.from_env({"AIRFLOW_DB_NAME": "orchestration"}).airflow_db_name == "orchestration"
+    )
+
+
 def test_connection_url_can_target_another_database_and_driver():
     db = DatabaseSettings(password="p@ss", port=5433)
     assert db.connection_url("mlflow") == "postgresql://olist:p%40ss@localhost:5433/mlflow"

@@ -108,6 +108,12 @@ def test_mlflow_db_init_is_registered_and_needs_a_password(capsys):
     assert "POSTGRES_PASSWORD" in capsys.readouterr().err
 
 
+def test_airflow_db_init_is_registered_and_needs_a_password(capsys):
+    assert build_parser().parse_args(["airflow-db-init"]).command == "airflow-db-init"
+    assert main(["airflow-db-init"], environ={}, dotenv_path=None) == 1
+    assert "POSTGRES_PASSWORD" in capsys.readouterr().err
+
+
 def test_variants_command_lists_every_variant_without_needing_a_database(capsys):
     from olist_risk.training.variants import VARIANTS
 

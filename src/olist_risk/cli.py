@@ -62,6 +62,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("build-processed", help="Rebuild the processed schema from raw.")
     sub.add_parser("mlflow-db-init", help="Create the PostgreSQL database MLflow stores runs in.")
     sub.add_parser(
+        "airflow-db-init", help="Create the PostgreSQL database Airflow keeps its state in."
+    )
+    sub.add_parser(
         "mlflow-serve",
         help="Run the MLflow server from this virtual environment (no Docker needed).",
     )
@@ -220,6 +223,13 @@ def cmd_build_features(settings: Settings) -> int:
 
 def cmd_mlflow_db_init(settings: Settings) -> int:
     name = settings.mlflow_db_name
+    created = ensure_database(settings.database, name)
+    print(f"database {name}: {'created' if created else 'already exists'}")
+    return 0
+
+
+def cmd_airflow_db_init(settings: Settings) -> int:
+    name = settings.airflow_db_name
     created = ensure_database(settings.database, name)
     print(f"database {name}: {'created' if created else 'already exists'}")
     return 0
@@ -401,6 +411,8 @@ def main(
             return cmd_build_features(settings)
         if args.command == "mlflow-db-init":
             return cmd_mlflow_db_init(settings)
+        if args.command == "airflow-db-init":
+            return cmd_airflow_db_init(settings)
         if args.command == "mlflow-serve":
             return cmd_mlflow_serve(settings)
         if args.command == "traffic":

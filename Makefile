@@ -2,7 +2,7 @@ PYTHON ?= python
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint format test test-db check up down logs psql docker-build doctor \
-	ingest process features validate pipeline mlflow-up mlflow-local mlflow-start mlflow-stop train experiment serve api-start api-stop smoke-test monitoring-up monitoring-down traffic dashboard clean
+	ingest process features validate pipeline mlflow-up mlflow-local mlflow-start mlflow-stop train experiment serve api-start api-stop smoke-test monitoring-up monitoring-down traffic dashboard airflow-secrets airflow-check airflow-up airflow-down airflow-logs clean
 
 help:
 	@echo "install       install the package and dev tools into the active venv"
@@ -36,6 +36,10 @@ help:
 	@echo "traffic       send real orders to the API so the dashboard has data (DRIFT=0.5 shifts inputs)"
 	@echo "dashboard     regenerate the Grafana dashboard JSON"
 	@echo "smoke-test    call the running API with a real order and check the answer"
+	@echo "airflow-secrets add generated Airflow secrets to .env (only the ones missing)"
+	@echo "airflow-up    start Airflow (http://localhost:8080); needs the VPN for the first build"
+	@echo "airflow-down  stop Airflow (its state is kept)"
+	@echo "airflow-logs  follow the Airflow logs"
 	@echo "clean         remove caches"
 
 install:
@@ -137,6 +141,31 @@ traffic:
 
 dashboard:
 	olist-risk build-dashboard
+
+airflow-secrets:
+	@test -f .env || { echo "error: .env not found; run cp .env.example .env first"; exit 1; }
+	@[ -z "$$(tail -c1 .env)" ] || echo >> .env
+	@sed -i.bak -E '/^AIRFLOW_(FERNET_KEY|JWT_SECRET)=.{0,19}$$/d' .env && rm -f .env.bak
+	@grep -q '^AIRFLOW_FERNET_KEY=' .env || echo "AIRFLOW_FERNET_KEY=$$($(PYTHON) -c 'import base64,secrets;print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())')" >> .env
+	@grep -q '^AIRFLOW_JWT_SECRET=' .env || echo "AIRFLOW_JWT_SECRET=$$($(PYTHON) -c 'import secrets;print(secrets.token_hex(32))')" >> .env
+	@echo "Airflow secrets are in .env"
+
+airflow-check:
+	@grep -Eq '^AIRFLOW_FERNET_KEY=.{20,}' .env 2>/dev/null && grep -Eq '^AIRFLOW_JWT_SECRET=.{20,}' .env || { echo "error: Airflow secrets are missing in .env; run make airflow-secrets"; exit 1; }
+
+airflow-up: airflow-check
+	docker compose up -d --wait postgres
+	olist-risk airflow-db-init
+	docker compose --profile airflow build airflow-init
+	docker compose --profile airflow run --rm airflow-init
+	docker compose --profile airflow up -d --wait airflow-apiserver airflow-scheduler airflow-dag-processor
+	@echo "Airflow http://localhost:8080 (no login; bound to this machine only)"
+
+airflow-down:
+	docker compose --profile airflow stop airflow-apiserver airflow-scheduler airflow-dag-processor
+
+airflow-logs:
+	docker compose --profile airflow logs -f --tail=50 airflow-apiserver airflow-scheduler airflow-dag-processor
 
 clean:
 	rm -rf .pytest_cache .ruff_cache build dist src/*.egg-info
