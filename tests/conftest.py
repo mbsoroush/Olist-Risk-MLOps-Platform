@@ -17,6 +17,6 @@ if _missing("numpy", "pandas", "sklearn", "matplotlib"):
         "serving_helpers.py",
     ]
 if _missing("yaml"):
-    collect_ignore_glob += ["test_monitoring.py", "test_airflow_stack.py"]
+    collect_ignore_glob += ["test_monitoring.py", "test_airflow_stack.py", "test_ci_parity.py"]
 if _missing("fastapi", "pydantic", "prometheus_client", "httpx"):
     collect_ignore_glob += ["test_serving_app.py", "test_serving_schemas.py"]

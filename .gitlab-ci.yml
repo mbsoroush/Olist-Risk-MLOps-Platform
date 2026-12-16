@@ -1,25 +1,72 @@
-image: python:3.11
+# GitLab CI. The same three checks as .github/workflows/ci.yml, through the same make targets:
+# tests/test_ci_parity.py fails if the two files drift apart.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
 
 stages:
-  - lint
   - test
+  - integration
+  - docker
 
 variables:
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
-cache:
-  paths:
-    - .cache/pip
+.python-job:
+  image: python:3.11
+  cache:
+    key:
+      files:
+        - pyproject.toml
+    paths:
+      - .cache/pip
+  before_script:
+    - make install
 
-before_script:
-  - make install
-
-lint:
-  stage: lint
-  script:
-    - make lint
-
-test:
+check:
+  extends: .python-job
   stage: test
   script:
-    - make test
+    - make check
+
+integration:
+  extends: .python-job
+  stage: integration
+  services:
+    - name: postgres:16
+      alias: postgres
+  variables:
+    POSTGRES_USER: olist
+    POSTGRES_PASSWORD: ci-only-password
+    POSTGRES_DB: olist
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    POSTGRES_TEST_DB: olist_test
+  script:
+    - |
+      for attempt in $(seq 1 30); do
+        python -c "import socket; socket.create_connection(('postgres', 5432), 2).close()" && break
+        sleep 2
+      done
+    - make test-db
+
+docker:
+  stage: docker
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  cache: []
+  script:
+    - cp .env.example .env
+    - docker compose version >/dev/null 2>&1 || apk add --no-cache docker-cli-compose
+    - docker compose config --quiet
+    - docker build -t olist-risk:ci .
+    - docker run --rm olist-risk:ci version
