@@ -193,4 +193,4 @@ not committed; place them under `data/` (gitignored). Attribution: Olist and And
 
 ## License
 
-To be decided before the first public release. Note that the dataset license is non-commercial.
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
